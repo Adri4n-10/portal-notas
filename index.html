@@ -89,7 +89,8 @@ const SUPABASE_URL = 'https://hmmxbuaepjqmgrnvpqhf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_qtmB2jVwt7aGD4OV_ofYxw_p44celb5';
 // ▲▲▲ La clave "secret" o "service_role" NUNCA va aquí ▲▲▲
 
-const AULA = 1;   // número de este portal: 1, 2, 3...
+const AULA = 1;   // salón que se abre primero
+const SALONES = {1:'Salón TUT', 2:'Salón 2D', 3:'Salón 3D', 4:'Salón 3F'};
 const DOMINIO = '@nsl.edu';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{storage:sessionStorage}});
 const S = [1,2,3,4,5,6,7];
@@ -114,7 +115,7 @@ Object.values(AREAS).forEach(({p,sub}) => {
     [p+'k'+i]:'Tarea: describe el producto o actividad.'
   }));
 });
-let aula = AULA;
+let aula = AULA, todos = [];
 let vista = null;   // tabla abierta: 'c', 'e' o ninguna
 
 let yo, alumnos=[], actual, reg, general={}, editando=false;
@@ -146,7 +147,8 @@ async function iniciar(){
   if (g.error) return $('error').textContent = 'Error al cargar los datos: ' + g.error.message;
   general = g.data.textos;
   yo = p.data.find(x => x.id === session.user.id);
-  alumnos = p.data.filter(x => x.rol !== 'admin' && x.aula === AULA);
+  todos = p.data.filter(x => x.rol !== 'admin');
+  alumnos = todos.filter(x => x.aula === aula);
   if (!yo) return $('error').textContent = 'Este usuario no tiene perfil.';
   $('login').hidden = true; $('app').hidden = false;
   if (yo.rol === 'admin' && !alumnos.length) { $('main').textContent = 'Aún no hay alumnos creados.'; return; }
@@ -209,6 +211,7 @@ function pintar(){
   const admin = yo.rol === 'admin';
   $('main').innerHTML = `
   ${admin ? `<div class="barra">
+    <select id="salon">${Object.entries(SALONES).map(([n,nom])=>`<option value="${n}" ${+n===aula?'selected':''}>${nom}</option>`).join('')}</select>
     <select id="quien">${alumnos.map(a=>`<option value="${a.id}" ${a.id===actual.id?'selected':''}>${esc(a.nombre)}</option>`).join('')}</select>
     ${editando ? `<select id="alcance"><option value="uno">Textos: solo este alumno</option><option value="todos">Textos: todos los alumnos</option></select>
     <button id="guardar">Guardar cambios</button><button id="cancelar">Cancelar</button>` : `<button id="editar">✏️ Editar</button>`}
@@ -226,12 +229,24 @@ function pintar(){
   mostrar();
 
   if (!admin) return;
+  $('salon').onchange = cambiarSalon;
   $('quien').onchange = e => {
     if (editando && !confirm('Hay cambios sin guardar. ¿Cambiar de alumno?')) return e.target.value = actual.id;
     abrir(e.target.value);
   };
   if (editando) { $('guardar').onclick = guardar; $('cancelar').onclick = () => abrir(actual.id); }
   else $('editar').onclick = () => { editando = true; pintar(); };
+}
+
+async function cambiarSalon(e){
+  const n = Number(e.target.value), lista = todos.filter(a => a.aula === n);
+  const volver = () => e.target.value = aula;
+  if (!lista.length) { alert('Ese salón aún no tiene alumnos.'); return volver(); }
+  if (editando && !confirm('Hay cambios sin guardar. ¿Cambiar de salón?')) return volver();
+  const g = await db.from('plantilla').select('textos').eq('id', n).single();
+  if (g.error) { alert('No se pudo cargar el salón: ' + g.error.message); return volver(); }
+  aula = n; alumnos = lista; general = g.data.textos;
+  await abrir(lista[0].id);
 }
 
 async function guardar(){
