@@ -89,6 +89,7 @@ const SUPABASE_URL = 'https://hmmxbuaepjqmgrnvpqhf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_qtmB2jVwt7aGD4OV_ofYxw_p44celb5';
 // ▲▲▲ La clave "secret" o "service_role" NUNCA va aquí ▲▲▲
 
+const AULA = 1;   // número de este portal: 1, 2, 3...
 const DOMINIO = '@nsl.edu';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{storage:sessionStorage}});
 const S = [1,2,3,4,5,6,7];
@@ -113,6 +114,7 @@ Object.values(AREAS).forEach(({p,sub}) => {
     [p+'k'+i]:'Tarea: describe el producto o actividad.'
   }));
 });
+let aula = AULA;
 let vista = null;   // tabla abierta: 'c', 'e' o ninguna
 
 let yo, alumnos=[], actual, reg, general={}, editando=false;
@@ -136,14 +138,15 @@ $('salir').onclick = async () => { await db.auth.signOut(); location.reload(); }
 async function iniciar(){
   const {data:{session}} = await db.auth.getSession();
   if (!session) return;
-  const [p, g] = await Promise.all([
-    db.from('perfiles').select('*').order('usuario'),
-    db.from('plantilla').select('textos').eq('id',1).single()
-  ]);
-  if (p.error || g.error) return $('error').textContent = 'Error al cargar los datos: ' + (p.error||g.error).message;
+  const p = await db.from('perfiles').select('*').order('usuario');
+  if (p.error) return $('error').textContent = 'Error al cargar los datos: ' + p.error.message;
+  const mio = p.data.find(x => x.id === session.user.id);
+  aula = mio && mio.rol !== 'admin' ? mio.aula : AULA;
+  const g = await db.from('plantilla').select('textos').eq('id',aula).single();
+  if (g.error) return $('error').textContent = 'Error al cargar los datos: ' + g.error.message;
   general = g.data.textos;
   yo = p.data.find(x => x.id === session.user.id);
-  alumnos = p.data.filter(x => x.rol !== 'admin');
+  alumnos = p.data.filter(x => x.rol !== 'admin' && x.aula === AULA);
   if (!yo) return $('error').textContent = 'Este usuario no tiene perfil.';
   $('login').hidden = true; $('app').hidden = false;
   if (yo.rol === 'admin' && !alumnos.length) { $('main').textContent = 'Aún no hay alumnos creados.'; return; }
@@ -248,7 +251,7 @@ async function guardar(){
   const nombre = $('nombre').innerText.trim() || actual.nombre;
   const res = await Promise.all([
     db.from('registros').update({notas, textos}).eq('id', actual.id),
-    db.from('plantilla').update({textos: comun}).eq('id', 1),
+    db.from('plantilla').update({textos: comun}).eq('id', aula),
     db.from('perfiles').update({nombre}).eq('id', actual.id)
   ]);
   const fallo = res.find(r => r.error);
